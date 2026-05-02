@@ -50,11 +50,23 @@ def get_job_status(
         )
         .order_by(AuditLog.id.desc())
     )
+    latest_success_log = db.scalar(
+        select(AuditLog)
+        .where(
+            AuditLog.company_id == document.company_id,
+            AuditLog.entity_name == "document",
+            AuditLog.entity_id == document.id,
+            AuditLog.action_code == "process_document",
+        )
+        .order_by(AuditLog.id.desc())
+    )
     job_statuses = build_code_map(db, JobStatus)
     document_statuses = build_code_map(db, DocumentStatus)
     review_statuses = build_code_map(db, ReviewStatus)
     last_error = None
-    if latest_failure_log:
+    if latest_failure_log and (
+        not latest_success_log or latest_failure_log.created_at > latest_success_log.created_at
+    ):
         payload = parse_audit_payload(latest_failure_log.after_json)
         if isinstance(payload, dict) and payload.get("error"):
             last_error = str(payload["error"])

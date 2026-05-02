@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.schemas.activity import ActivityLogOut, NotificationEventOut
 
@@ -73,6 +73,13 @@ class DocumentExtractionSchema(BaseModel):
     confidence_score: Decimal = Decimal("0.00")
     confidence_breakdown: ConfidenceBreakdownSchema | None = None
     warnings: list[str] = Field(default_factory=list)
+
+    @field_validator("issue_date", "due_date", mode="before")
+    @classmethod
+    def normalize_empty_date(cls, value):
+        if isinstance(value, str) and value.strip().lower() in {"", "null", "none", "n/a", "-"}:
+            return None
+        return value
 
 
 class DocumentListItem(BaseModel):

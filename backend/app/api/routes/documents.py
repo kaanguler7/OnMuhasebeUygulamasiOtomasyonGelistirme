@@ -463,6 +463,8 @@ def get_document(
     ).all()
     latest_error = None
     for audit_log, _, _ in audit_rows:
+        if audit_log.action_code == "process_document":
+            break
         if audit_log.action_code == "process_failed":
             payload = parse_audit_payload(audit_log.after_json)
             if isinstance(payload, dict) and payload.get("error"):

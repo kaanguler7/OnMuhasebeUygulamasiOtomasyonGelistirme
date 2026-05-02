@@ -44,3 +44,10 @@ def test_normalize_currency_code_maps_everything_to_tl() -> None:
     assert _normalize_currency_code("USD") == "TL"
     assert _normalize_currency_code("EUR") == "TL"
     assert _normalize_currency_code(None) == "TL"
+
+
+def test_document_extraction_accepts_string_null_dates() -> None:
+    extraction = DocumentExtractionSchema(issue_date="null", due_date="None")
+
+    assert extraction.issue_date is None
+    assert extraction.due_date is None

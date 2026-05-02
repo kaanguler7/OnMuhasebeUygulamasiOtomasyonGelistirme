@@ -714,6 +714,65 @@ def test_failed_processing_is_returned_and_logged(
     assert any(item["action_code"] == "process_failed" for item in detail["audit_logs"])
 
 
+def test_reprocess_success_clears_stale_last_error(
+    client: TestClient, auth_headers: dict[str, str], monkeypatch
+) -> None:
+    class FakeOCRProvider:
+        provider_name = "recovery-ocr"
+
+        def extract(self, file_path: str) -> dict:
+            return {
+                "plain_text": f"RECOVERY OCR {file_path}",
+                "avg_confidence": Decimal("0.95"),
+                "structured": {"source": "recovery"},
+            }
+
+    class RecoveringLLMProvider:
+        provider_name = "recovery-llm"
+        model_name = "recovery-model"
+        calls = 0
+
+        def extract(self, ocr_text: str):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("invalid schema")
+            return (
+                DocumentExtractionSchema(
+                    document_type="invoice",
+                    business_flow="expense",
+                    issue_date=date(2026, 3, 7),
+                    document_number="REC-001",
+                    seller_name="Recovery Supplier",
+                    counterparty_name="Recovery Supplier",
+                    currency="TRY",
+                    subtotal=Decimal("100.00"),
+                    vat_total=Decimal("20.00"),
+                    grand_total=Decimal("120.00"),
+                    confidence_score=Decimal("0.95"),
+                    warnings=[],
+                ),
+                {"source": "recovery"},
+            )
+
+    recovering_provider = RecoveringLLMProvider()
+    monkeypatch.setattr("app.services.extraction.get_ocr_provider", lambda: FakeOCRProvider())
+    monkeypatch.setattr("app.services.extraction.get_llm_provider", lambda: recovering_provider)
+
+    response = _upload_document(client, auth_headers, filename="recovery_case.jpg")
+    document_id = response.json()["document_id"]
+    assert response.json()["job"]["status"] == "failed"
+
+    response = client.post(f"/api/documents/{document_id}/reprocess", headers=auth_headers)
+    assert response.status_code == 200
+
+    detail = client.get(f"/api/documents/{document_id}", headers=auth_headers).json()
+    job = client.get(f"/api/jobs/{document_id}", headers=auth_headers).json()
+
+    assert detail["document_status"] == "approved"
+    assert detail["latest_error"] is None
+    assert job["last_error"] is None
+
+
 def test_auto_export_creates_accounting_export_run_for_approved_document(
     client: TestClient, auth_headers: dict[str, str], monkeypatch
 ) -> None:
