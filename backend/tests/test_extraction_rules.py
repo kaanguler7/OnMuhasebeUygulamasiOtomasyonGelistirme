@@ -17,7 +17,7 @@ def test_normalize_extraction_infers_subtotal_when_missing() -> None:
 
     assert extraction.currency == "TL"
     assert extraction.subtotal == Decimal("148.15")
-    assert "Ara toplam, genel toplam ve KDV kullanilarak hesaplandi." in extraction.warnings
+    assert "Ara toplam, genel toplam ve KDV kullanılarak hesaplandı." in extraction.warnings
 
 
 def test_normalize_extraction_corrects_equal_subtotal_and_grand_total() -> None:
@@ -34,13 +34,13 @@ def test_normalize_extraction_corrects_equal_subtotal_and_grand_total() -> None:
 
     assert extraction.currency == "TL"
     assert extraction.subtotal == Decimal("148.15")
-    assert "Ara toplam, genel toplam ve KDV kullanilarak duzeltildi." in extraction.warnings
+    assert "Ara toplam, genel toplam ve KDV kullanılarak düzeltildi." in extraction.warnings
 
 
 def test_normalize_currency_code_maps_everything_to_tl() -> None:
     assert _normalize_currency_code("TL") == "TL"
     assert _normalize_currency_code("₺") == "TL"
-    assert _normalize_currency_code("Turk Lirasi") == "TL"
+    assert _normalize_currency_code("Türk Lirası") == "TL"
     assert _normalize_currency_code("USD") == "TL"
     assert _normalize_currency_code("EUR") == "TL"
     assert _normalize_currency_code(None) == "TL"

@@ -44,7 +44,7 @@ def test_expired_access_token_returns_401(client: TestClient) -> None:
     )
 
     assert response.status_code == 401
-    assert "Oturum suresi doldu" in response.json()["detail"]
+    assert "Oturum süresi doldu" in response.json()["detail"]
 
 
 def test_expired_refresh_token_returns_401(client: TestClient) -> None:
@@ -60,4 +60,4 @@ def test_expired_refresh_token_returns_401(client: TestClient) -> None:
     )
 
     assert response.status_code == 401
-    assert "Yenileme oturumu suresi doldu" in response.json()["detail"]
+    assert "Yenileme oturumu süresi doldu" in response.json()["detail"]

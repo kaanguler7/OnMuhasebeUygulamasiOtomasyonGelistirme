@@ -50,6 +50,6 @@ def decode_token(token: str) -> dict[str, Any]:
     try:
         return jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
     except ExpiredSignatureError as exc:
-        raise TokenExpiredError("Oturum suresi doldu") from exc
+        raise TokenExpiredError("Oturum süresi doldu") from exc
     except JWTError as exc:
-        raise TokenDecodeError("Gecersiz belirtec") from exc
+        raise TokenDecodeError("Geçersiz belirteç") from exc

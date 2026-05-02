@@ -25,6 +25,7 @@ def list_activity_logs(
     stmt = (
         select(AuditLog, User.email, User.full_name)
         .outerjoin(User, User.id == AuditLog.user_id)
+        .where(AuditLog.company_id == company_user.company_id)
         .order_by(AuditLog.id.desc())
         .limit(limit)
     )

@@ -8,6 +8,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.schemas.document import DocumentExtractionSchema, LineItemSchema
+from app.services.document_flow import normalize_business_flow
 
 
 def _extract_decimal(text: str, label: str) -> Decimal | None:
@@ -26,6 +27,37 @@ def _extract_field(text: str, label: str) -> str | None:
     pattern = rf"{label}\s*[:\-]?\s*(.+)"
     match = re.search(pattern, text, re.IGNORECASE)
     return match.group(1).splitlines()[0].strip() if match else None
+
+
+def _extract_first_field(text: str, labels: tuple[str, ...]) -> str | None:
+    for label in labels:
+        value = _extract_field(text, label)
+        if value:
+            return value
+    return None
+
+
+def _infer_business_flow_from_text(ocr_text: str, document_type: str, buyer_name: str | None) -> str:
+    upper = ocr_text.upper()
+    income_keywords = (
+        "ALICI",
+        "MUSTERI",
+        "MUSTERI UNVAN",
+        "FATURA EDILEN",
+        "SAYIN",
+        "SATIS FATURASI",
+    )
+    expense_keywords = ("YAZARKASA", "POS", "TEDARIK", "TEDARIKCI", "MASRAF", "GIDER")
+
+    if document_type == "receipt":
+        return "expense"
+    if buyer_name and document_type == "invoice":
+        return "income"
+    if any(keyword in upper for keyword in income_keywords) and document_type == "invoice":
+        return "income"
+    if any(keyword in upper for keyword in expense_keywords):
+        return "expense"
+    return "expense"
 
 
 class LLMProvider(ABC):
@@ -54,10 +86,13 @@ def _document_extraction_schema() -> dict:
         "type": "object",
         "properties": {
             "document_type": {"type": "string"},
+            "business_flow": {"type": "string"},
             "issue_date": {"type": ["string", "null"]},
             "document_number": {"type": ["string", "null"]},
             "seller_name": {"type": ["string", "null"]},
             "seller_tax_id": {"type": ["string", "null"]},
+            "counterparty_name": {"type": ["string", "null"]},
+            "counterparty_tax_id": {"type": ["string", "null"]},
             "currency": {"type": "string"},
             "subtotal": {"type": ["number", "null"]},
             "vat_total": {"type": ["number", "null"]},
@@ -71,10 +106,13 @@ def _document_extraction_schema() -> dict:
         },
         "required": [
             "document_type",
+            "business_flow",
             "issue_date",
             "document_number",
             "seller_name",
             "seller_tax_id",
+            "counterparty_name",
+            "counterparty_tax_id",
             "currency",
             "subtotal",
             "vat_total",
@@ -113,7 +151,11 @@ def _document_extraction_messages(ocr_text: str) -> list[dict[str, str]]:
                 "TOP, TOPLAM, GENEL TOPLAM grand_total olarak yorumlanabilir. "
                 "KDV vat_total alanidir. "
                 "VKN, V.D., VD, VERGI NO seller_tax_id olabilir. "
-                "Belgenin ust kisimlarindaki firma/unvan seller_name olarak alinabilir. "
+                "seller_name belgenin duzenleyeni olan firmadir. "
+                "counterparty_name muhasebede cari olarak acilacak karsi taraftir. "
+                "Alis faturasi, fis veya tedarikci belgesinde counterparty_name genelde seller_name ile aynidir. "
+                "Satis faturasinda seller_name belgeyi duzenleyen firmadir, counterparty_name ise alici veya musteridir. "
+                "business_flow alanina gider belgeleri icin expense, satis belgeleri icin income yaz. "
                 "Fislerde satirlar urun kalemi olabilir; ICECEK, YIYECEK gibi satirlari kalem olarak kullan. "
                 "Belge tipi fis ise document_type=receipt, fatura ise invoice, irsaliye ise delivery_note don. "
                 "Para birimi icin ISO kodu kullan: TL veya Turk Lirasi gorursen TRY don, dolar gorursen USD, euro gorursen EUR."
@@ -142,6 +184,19 @@ class HeuristicLLMProvider(LLMProvider):
         vat_total = _extract_decimal(ocr_text, "KDV")
         grand_total = _extract_decimal(ocr_text, "GENEL TOPLAM")
         doc_type = "invoice" if "FATURA" in ocr_text.upper() else "receipt"
+        seller_name = _extract_first_field(ocr_text, ("SATICI", "FIRMA", "UNVAN"))
+        seller_tax_id = _extract_first_field(ocr_text, ("VKN", "VERGI NO", "VD"))
+        buyer_name = _extract_first_field(
+            ocr_text,
+            ("ALICI", "MUSTERI", "MUSTERI UNVAN", "FATURA EDILEN", "SAYIN"),
+        )
+        buyer_tax_id = _extract_first_field(
+            ocr_text,
+            ("ALICI VKN", "MUSTERI VKN", "ALICI VERGI NO", "MUSTERI VERGI NO"),
+        )
+        business_flow = _infer_business_flow_from_text(ocr_text, doc_type, buyer_name)
+        counterparty_name = buyer_name if business_flow == "income" and buyer_name else seller_name
+        counterparty_tax_id = buyer_tax_id if business_flow == "income" and buyer_tax_id else seller_tax_id
         confidence = Decimal("0.88")
         warnings: list[str] = []
         if not grand_total:
@@ -153,10 +208,13 @@ class HeuristicLLMProvider(LLMProvider):
 
         data = DocumentExtractionSchema(
             document_type=doc_type,
+            business_flow=business_flow,
             issue_date=issue_date,
             document_number=_extract_field(ocr_text, "BELGE NO"),
-            seller_name=_extract_field(ocr_text, "SATICI"),
-            seller_tax_id=_extract_field(ocr_text, "VKN"),
+            seller_name=seller_name,
+            seller_tax_id=seller_tax_id,
+            counterparty_name=counterparty_name,
+            counterparty_tax_id=counterparty_tax_id,
             currency="TRY",
             subtotal=subtotal,
             vat_total=vat_total,
@@ -184,12 +242,13 @@ class MistralLLMProvider(LLMProvider):
     def extract(self, ocr_text: str) -> tuple[DocumentExtractionSchema, dict]:
         settings = get_settings()
         if not settings.mistral_api_key:
-            return HeuristicLLMProvider().extract(ocr_text)
+            raise RuntimeError("Mistral LLM secili ancak Mistral API anahtari ayarlanmamis.")
 
         payload = {
             "model": self.model_name,
             "messages": _document_extraction_messages(ocr_text),
             "response_format": {"type": "json_schema", "json_schema": _document_extraction_schema()},
+            "temperature": 0,
         }
         headers = {"Authorization": f"Bearer {settings.mistral_api_key}"}
         with httpx.Client(timeout=60.0) as client:
@@ -204,6 +263,7 @@ class MistralLLMProvider(LLMProvider):
 
         content = raw["choices"][0]["message"]["content"]
         parsed = json.loads(content)
+        parsed["business_flow"] = normalize_business_flow(parsed.get("business_flow"))
         return DocumentExtractionSchema(**parsed), raw
 
 
@@ -217,7 +277,7 @@ class OpenAILLMProvider(LLMProvider):
     def extract(self, ocr_text: str) -> tuple[DocumentExtractionSchema, dict]:
         settings = get_settings()
         if not settings.openai_api_key:
-            return HeuristicLLMProvider().extract(ocr_text)
+            raise RuntimeError("OpenAI LLM secili ancak OpenAI API anahtari ayarlanmamis.")
 
         payload = {
             "model": self.model_name,
@@ -230,6 +290,7 @@ class OpenAILLMProvider(LLMProvider):
                     "schema": _document_extraction_schema(),
                 },
             },
+            "temperature": 0,
         }
         headers = {
             "Authorization": f"Bearer {settings.openai_api_key}",
@@ -247,6 +308,7 @@ class OpenAILLMProvider(LLMProvider):
 
         content = raw["choices"][0]["message"]["content"]
         parsed = json.loads(content)
+        parsed["business_flow"] = normalize_business_flow(parsed.get("business_flow"))
         return DocumentExtractionSchema(**parsed), raw
 
 

@@ -4,7 +4,7 @@ from sqlalchemy.exc import OperationalError
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.security import get_password_hash
-from app.models.all_models import Company, CompanyUser, MailTemplate, User
+from app.models.all_models import ChartAccount, Company, CompanyUser, MailTemplate, User
 from app.models.reference import (
     CounterpartyType,
     Currency,
@@ -21,27 +21,29 @@ from app.models.reference import (
     ReviewStatus,
     Role,
 )
+from app.services.counterparty_accounts import backfill_counterparty_accounts
+from app.services.journal import backfill_approved_document_entries
 
 
 REFERENCE_DATA = {
     Role: [("admin", "Admin"), ("operator", "Operator")],
     DocumentType: [
-        ("receipt", "Fis"),
+        ("receipt", "Fiş"),
         ("invoice", "Fatura"),
-        ("delivery_note", "Irsaliye"),
+        ("delivery_note", "İrsaliye"),
     ],
     DocumentStatus: [
-        ("uploaded", "Yuklendi"),
-        ("processing", "Isleniyor"),
-        ("needs_review", "Inceleme Bekliyor"),
-        ("approved", "Onaylandi"),
+        ("uploaded", "Yüklendi"),
+        ("processing", "İşleniyor"),
+        ("needs_review", "İnceleme Bekliyor"),
+        ("approved", "Onaylandı"),
         ("rejected", "Reddedildi"),
-        ("failed", "Basarisiz"),
+        ("failed", "Başarısız"),
     ],
     PaymentStatus: [
-        ("unpaid", "Odenmedi"),
-        ("partially_paid", "Kismen Odendi"),
-        ("paid", "Odendi"),
+        ("unpaid", "Ödenmedi"),
+        ("partially_paid", "Kısmen Ödendi"),
+        ("paid", "Ödendi"),
         ("unknown", "Bilinmiyor"),
     ],
     Currency: [
@@ -50,52 +52,73 @@ REFERENCE_DATA = {
         ("EUR", "Euro", "EUR"),
     ],
     NotificationType: [
-        ("processing_failed", "Isleme Hatasi"),
-        ("needs_review", "Inceleme Gerekiyor"),
-        ("approved", "Onaylandi"),
+        ("processing_failed", "İşleme Hatası"),
+        ("needs_review", "İnceleme Gerekiyor"),
+        ("approved", "Onaylandı"),
     ],
     CounterpartyType: [
-        ("customer", "Musteri"),
-        ("vendor", "Tedarikci"),
+        ("customer", "Müşteri"),
+        ("vendor", "Tedarikçi"),
         ("mixed", "Karma"),
     ],
     JobStatus: [
-        ("queued", "Queued"),
-        ("processing", "Processing"),
-        ("completed", "Completed"),
-        ("failed", "Failed"),
+        ("queued", "Kuyrukta"),
+        ("processing", "İşleniyor"),
+        ("completed", "Tamamlandı"),
+        ("failed", "Başarısız"),
     ],
     ReviewStatus: [
-        ("open", "Open"),
-        ("resolved", "Resolved"),
+        ("open", "Açık"),
+        ("resolved", "Çözüldü"),
     ],
     ReviewReasonCode: [
-        ("low_confidence", "Low confidence"),
-        ("missing_core_fields", "Missing core fields"),
-        ("vat_total_mismatch", "VAT total mismatch"),
-        ("duplicate_document", "Duplicate document"),
+        ("low_confidence", "Düşük güven"),
+        ("missing_core_fields", "Temel alanlar eksik"),
+        ("vat_total_mismatch", "KDV toplamı uyuşmuyor"),
+        ("duplicate_document", "Mükerrer belge"),
     ],
     ReviewActionType: [
-        ("approve", "Approve"),
-        ("reject", "Reject"),
-        ("correct_and_approve", "Correct and approve"),
-        ("send_back", "Send back"),
+        ("approve", "Onayla"),
+        ("reject", "Reddet"),
+        ("correct_and_approve", "Düzelt ve onayla"),
+        ("send_back", "Geri gönder"),
     ],
     MovementDirection: [
-        ("debit", "Debit"),
-        ("credit", "Credit"),
+        ("debit", "Borç"),
+        ("credit", "Alacak"),
     ],
     PaymentMethod: [
-        ("cash", "Cash"),
-        ("card", "Card"),
-        ("bank_transfer", "Bank transfer"),
-        ("other", "Other"),
+        ("cash", "Nakit"),
+        ("card", "Kart"),
+        ("bank_transfer", "Banka transferi"),
+        ("other", "Diğer"),
     ],
     NotificationStatus: [
-        ("sent", "Sent"),
-        ("failed", "Failed"),
+        ("sent", "Gönderildi"),
+        ("failed", "Başarısız"),
     ],
 }
+
+
+CHART_ACCOUNT_DATA = [
+    ("100", "Kasa", "Dönen Varlıklar", "Hazır Değerler", "debit"),
+    ("102", "Bankalar", "Dönen Varlıklar", "Hazır Değerler", "debit"),
+    ("120", "Alıcılar", "Dönen Varlıklar", "Ticari Alacaklar", "debit"),
+    ("150", "İlk Madde ve Malzeme", "Dönen Varlıklar", "Stoklar", "debit"),
+    ("153", "Ticari Mallar", "Dönen Varlıklar", "Stoklar", "debit"),
+    ("191", "İndirilecek KDV", "Dönen Varlıklar", "Diğer Dönen Varlıklar", "debit"),
+    ("255", "Demirbaşlar", "Duran Varlıklar", "Maddi Duran Varlıklar", "debit"),
+    ("320", "Satıcılar", "Kısa Vadeli Yabancı Kaynaklar", "Ticari Borçlar", "credit"),
+    ("360", "Ödenecek Vergi ve Fonlar", "Kısa Vadeli Yabancı Kaynaklar", "Ödenecek Vergi ve Diğer Yükümlülükler", "credit"),
+    ("391", "Hesaplanan KDV", "Kısa Vadeli Yabancı Kaynaklar", "Diğer Kısa Vadeli Yabancı Kaynaklar", "credit"),
+    ("600", "Yurtiçi Satışlar", "Gelir Tablosu Hesapları", "Brüt Satışlar", "credit"),
+    ("602", "Diğer Gelirler", "Gelir Tablosu Hesapları", "Brüt Satışlar", "credit"),
+    ("610", "Satıştan İadeler", "Gelir Tablosu Hesapları", "Satış İndirimleri", "debit"),
+    ("621", "Satılan Ticari Mallar Maliyeti", "Gelir Tablosu Hesapları", "Satışların Maliyeti", "debit"),
+    ("760", "Pazarlama, Satış ve Dağıtım Giderleri", "Maliyet Hesapları", "Pazarlama Satış ve Dağıtım Giderleri", "debit"),
+    ("770", "Genel Yönetim Giderleri", "Maliyet Hesapları", "Genel Yönetim Giderleri", "debit"),
+    ("780", "Finansman Giderleri", "Maliyet Hesapları", "Finansman Giderleri", "debit"),
+]
 
 
 def create_schema() -> None:
@@ -116,6 +139,28 @@ def seed_data() -> None:
                 else:
                     db.add(model(code=entry[0], name=entry[1], symbol=entry[2]))
 
+        for code, name, account_class, account_group, normal_balance in CHART_ACCOUNT_DATA:
+            account = db.scalar(select(ChartAccount).where(ChartAccount.code == code))
+            if account:
+                account.name = name
+                account.account_class = account_class
+                account.account_group = account_group
+                account.normal_balance = normal_balance
+                account.is_postable = True
+                account.is_active = True
+                continue
+            db.add(
+                ChartAccount(
+                    code=code,
+                    name=name,
+                    account_class=account_class,
+                    account_group=account_group,
+                    normal_balance=normal_balance,
+                    is_postable=True,
+                    is_active=True,
+                )
+            )
+
         template_rows = [
             (
                 "needs_review",
@@ -125,15 +170,15 @@ def seed_data() -> None:
             ),
             (
                 "processing_failed",
-                "Belge isleme hatasi",
-                "<p>Belge isleme hatasi olustu.</p>",
-                "Belge isleme hatasi olustu.",
+                "Belge işleme hatası",
+                "<p>Belge işleme hatası oluştu.</p>",
+                "Belge işleme hatası oluştu.",
             ),
             (
                 "approved",
-                "Belge onaylandi",
-                "<p>Belge onaylandi.</p>",
-                "Belge onaylandi.",
+                "Belge onaylandı",
+                "<p>Belge onaylandı.</p>",
+                "Belge onaylandı.",
             ),
         ]
         for code, subject_template, html_template, text_template in template_rows:
@@ -160,9 +205,9 @@ def seed_data() -> None:
             db.add(admin)
             db.flush()
 
-        company = db.scalar(select(Company).where(Company.name == "Demo Sirket"))
+        company = db.scalar(select(Company).where(Company.name == "Demo Şirket"))
         if not company:
-            company = Company(name="Demo Sirket", tax_id="1234567890", email="info@example.com")
+            company = Company(name="Demo Şirket", tax_id="1234567890", email="info@example.com")
             db.add(company)
             db.flush()
 
@@ -185,6 +230,8 @@ def seed_data() -> None:
                 )
             )
 
+        backfill_counterparty_accounts(db)
+        backfill_approved_document_entries(db)
         db.commit()
 
 
@@ -206,4 +253,3 @@ def seed_existing_schema() -> None:
 
 if __name__ == "__main__":
     init_db()
-

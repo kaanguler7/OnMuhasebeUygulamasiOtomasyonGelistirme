@@ -14,12 +14,54 @@ class LineItemSchema(BaseModel):
     line_total: Decimal | None = None
 
 
+class AccountingEntryLineOut(BaseModel):
+    id: int
+    line_no: int
+    account_code: str
+    account_name: str
+    description: str
+    debit: Decimal
+    credit: Decimal
+
+
+class AccountingEntryOut(BaseModel):
+    id: int
+    status: str
+    entry_date: date | None
+    description: str | None
+    total_debit: Decimal
+    total_credit: Decimal
+    is_balanced: bool
+    lines: list[AccountingEntryLineOut] = Field(default_factory=list)
+
+
+class ConfidenceComponentSchema(BaseModel):
+    code: str
+    label: str
+    score: Decimal = Decimal("0.00")
+    weight: Decimal = Decimal("0.00")
+    weighted_score: Decimal = Decimal("0.00")
+    status: str = "unknown"
+    summary: str
+
+
+class ConfidenceBreakdownSchema(BaseModel):
+    final_score: Decimal = Decimal("0.00")
+    review_threshold: Decimal = Decimal("0.80")
+    recommendation: str = "needs_review"
+    summary: str | None = None
+    components: list[ConfidenceComponentSchema] = Field(default_factory=list)
+
+
 class DocumentExtractionSchema(BaseModel):
     document_type: str = "receipt"
+    business_flow: str = "expense"
     issue_date: date | None = None
     document_number: str | None = None
     seller_name: str | None = None
     seller_tax_id: str | None = None
+    counterparty_name: str | None = None
+    counterparty_tax_id: str | None = None
     currency: str = "TRY"
     subtotal: Decimal | None = None
     vat_total: Decimal | None = None
@@ -29,6 +71,7 @@ class DocumentExtractionSchema(BaseModel):
     notes: str | None = None
     line_items: list[LineItemSchema] = Field(default_factory=list)
     confidence_score: Decimal = Decimal("0.00")
+    confidence_breakdown: ConfidenceBreakdownSchema | None = None
     warnings: list[str] = Field(default_factory=list)
 
 
@@ -42,7 +85,16 @@ class DocumentListItem(BaseModel):
     grand_total: Decimal | None
     currency: str
     confidence_score: Decimal | None
+    account_codes: list[str] = Field(default_factory=list)
     created_at: datetime
+
+
+class DocumentFileOut(BaseModel):
+    id: int
+    original_filename: str
+    storage_path: str
+    mime_type: str
+    file_size: int
 
 
 class ReviewTaskOut(BaseModel):
@@ -51,6 +103,18 @@ class ReviewTaskOut(BaseModel):
     reason_code: str
     created_at: datetime
     resolved_at: datetime | None = None
+
+
+class AccountingExportOut(BaseModel):
+    id: int
+    provider_name: str
+    status: str
+    external_reference: str | None = None
+    error_message: str | None = None
+    exported_at: datetime | None = None
+    created_at: datetime
+    request_payload: dict | None = None
+    response_payload: dict | None = None
 
 
 class DocumentDetailOut(BaseModel):
@@ -68,7 +132,7 @@ class DocumentDetailOut(BaseModel):
     fingerprint: str | None
     counterparty_id: int | None
     counterparty_name: str | None
-    files: list[dict]
+    files: list[DocumentFileOut]
     ocr_text: str | None
     extraction: DocumentExtractionSchema | None
     review_tasks: list[ReviewTaskOut]
@@ -76,10 +140,13 @@ class DocumentDetailOut(BaseModel):
     audit_logs: list[ActivityLogOut] = Field(default_factory=list)
     notifications: list[NotificationEventOut] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    exports: list[AccountingExportOut] = Field(default_factory=list)
+    accounting_entry: AccountingEntryOut | None = None
 
 
 class DocumentReviewRequest(BaseModel):
     action: str = Field(pattern="^(approve|reject|correct_and_approve|send_back)$")
+    business_flow: str | None = Field(default=None, pattern="^(income|expense)$")
     document_type: str | None = None
     issue_date: date | None = None
     document_number: str | None = None
@@ -93,6 +160,7 @@ class DocumentReviewRequest(BaseModel):
 
 class JobStatusOut(BaseModel):
     document_id: int
+    document_status: str
     ocr_status: str | None
     extraction_status: str | None
     review_status: str | None

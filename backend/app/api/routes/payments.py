@@ -37,11 +37,11 @@ def create_payment(
 ) -> PaymentOut:
     counterparty = db.get(Counterparty, payload.counterparty_id)
     if not counterparty or counterparty.company_id != company_user.company_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cari bulunamadi")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Cari bulunamadı")
 
     currency = db.scalar(select(Currency).where(Currency.code == payload.currency_code))
     if not currency:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Gecersiz para birimi")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Geçersiz para birimi")
 
     payment_method_code = _normalize_payment_method_code(payload.payment_method)
     try:
@@ -64,6 +64,7 @@ def create_payment(
     record_audit_log(
         db,
         user_id=company_user.user_id,
+        company_id=company_user.company_id,
         entity_name="payment",
         entity_id=payment.id,
         action_code="create_payment",

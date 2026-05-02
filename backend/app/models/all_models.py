@@ -11,7 +11,16 @@ from app.models.document import (
     ReviewAction,
     ReviewTask,
 )
-from app.models.ledger import ARAPMovement, Payment, PaymentAllocation
+from app.models.integration import AccountingExportRun
+from app.models.ledger import (
+    ARAPMovement,
+    AccountingEntry,
+    AccountingEntryLine,
+    ChartAccount,
+    CounterpartyAccount,
+    Payment,
+    PaymentAllocation,
+)
 from app.models.notification import AuditLog, NotificationEvent
 from app.models.reference import (
     CounterpartyType,
@@ -32,14 +41,19 @@ from app.models.reference import (
 )
 
 __all__ = [
+    "AccountingExportRun",
+    "AccountingEntry",
+    "AccountingEntryLine",
     "ARAPMovement",
     "AuditLog",
     "Company",
     "CompanyUser",
     "Counterparty",
+    "CounterpartyAccount",
     "CounterpartyAddress",
     "CounterpartyAlias",
     "CounterpartyType",
+    "ChartAccount",
     "Currency",
     "Document",
     "DocumentFile",

@@ -16,6 +16,13 @@ const BELGE_DURUMU_ETIKETLERI: Record<string, string> = {
 const HAREKET_YONU_ETIKETLERI: Record<string, string> = {
   debit: "Borç",
   credit: "Alacak",
+  mixed: "Karma",
+};
+
+const CARI_TIPI_ETIKETLERI: Record<string, string> = {
+  customer: "Müşteri",
+  vendor: "Tedarikçi",
+  mixed: "Karma",
 };
 
 const ODEME_DURUMU_ETIKETLERI: Record<string, string> = {
@@ -38,6 +45,31 @@ const POSTA_SAGLAYICISI_ETIKETLERI: Record<string, string> = {
   smtp: "SMTP",
 };
 
+const ROL_ETIKETLERI: Record<string, string> = {
+  admin: "Admin",
+  operator: "Operatör",
+};
+
+const OCR_SAGLAYICISI_ETIKETLERI: Record<string, string> = {
+  mock: "Mock",
+  openai_vision: "OpenAI Vision",
+  paddleocr: "PaddleOCR",
+  mistral_ocr_2: "Mistral OCR",
+};
+
+const LLM_SAGLAYICISI_ETIKETLERI: Record<string, string> = {
+  heuristic: "Kurallı",
+  openai: "OpenAI",
+  mistral: "Mistral",
+};
+
+const ENTEGRASYON_ETIKETLERI: Record<string, string> = {
+  none: "Yok",
+  logo: "Logo",
+  parasut: "Paraşüt",
+  mikro: "Mikro",
+};
+
 function etiketiBul(harita: Record<string, string>, kod: string): string {
   return harita[kod] ?? kod;
 }
@@ -54,6 +86,10 @@ export function hareketYonuEtiketi(kod: string): string {
   return etiketiBul(HAREKET_YONU_ETIKETLERI, kod);
 }
 
+export function cariTipiEtiketi(kod: string): string {
+  return etiketiBul(CARI_TIPI_ETIKETLERI, kod);
+}
+
 export function odemeDurumuEtiketi(kod: string): string {
   return etiketiBul(ODEME_DURUMU_ETIKETLERI, kod);
 }
@@ -64,4 +100,20 @@ export function incelemeNedeniEtiketi(kod: string): string {
 
 export function postaSaglayicisiEtiketi(kod: string): string {
   return etiketiBul(POSTA_SAGLAYICISI_ETIKETLERI, kod);
+}
+
+export function rolEtiketi(kod: string): string {
+  return etiketiBul(ROL_ETIKETLERI, kod);
+}
+
+export function ocrSaglayicisiEtiketi(kod: string): string {
+  return etiketiBul(OCR_SAGLAYICISI_ETIKETLERI, kod);
+}
+
+export function llmSaglayicisiEtiketi(kod: string): string {
+  return etiketiBul(LLM_SAGLAYICISI_ETIKETLERI, kod);
+}
+
+export function entegrasyonEtiketi(kod: string): string {
+  return etiketiBul(ENTEGRASYON_ETIKETLERI, kod);
 }

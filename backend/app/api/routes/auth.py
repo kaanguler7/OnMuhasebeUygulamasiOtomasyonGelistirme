@@ -24,12 +24,13 @@ router = APIRouter()
 def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenPair:
     user = db.scalar(select(User).where(User.email == payload.email))
     if not user or not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="E-posta veya sifre hatali")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="E-posta veya şifre hatalı")
 
     company_user = db.scalar(select(CompanyUser).where(CompanyUser.user_id == user.id).limit(1))
     record_audit_log(
         db,
         user_id=user.id,
+        company_id=company_user.company_id if company_user else None,
         entity_name="auth",
         entity_id=user.id,
         action_code="login",
@@ -49,24 +50,26 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)) -> Tok
     except TokenExpiredError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Yenileme oturumu suresi doldu. Lutfen tekrar giris yapin.",
+            detail="Yenileme oturumu süresi doldu. Lütfen tekrar giriş yapın.",
         ) from exc
     except TokenDecodeError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Gecersiz yenileme belirteci",
+            detail="Geçersiz yenileme belirteci",
         ) from exc
 
     if token_data.get("type") != "refresh":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Gecersiz yenileme belirteci")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Geçersiz yenileme belirteci")
 
     user = db.scalar(select(User).where(User.email == token_data["sub"]))
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Kullanici bulunamadi")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Kullanıcı bulunamadı")
+    company_user = db.scalar(select(CompanyUser).where(CompanyUser.user_id == user.id).limit(1))
 
     record_audit_log(
         db,
         user_id=user.id,
+        company_id=company_user.company_id if company_user else None,
         entity_name="auth",
         entity_id=user.id,
         action_code="refresh_token",

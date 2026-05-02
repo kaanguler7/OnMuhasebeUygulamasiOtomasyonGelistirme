@@ -16,6 +16,16 @@ def ensure_storage() -> Path:
     return settings.upload_path
 
 
+def resolve_storage_path(storage_path: str) -> Path:
+    root = ensure_storage().resolve()
+    resolved = Path(storage_path).resolve()
+    if resolved != root and root not in resolved.parents:
+        raise ValueError("Geçersiz dosya yolu")
+    if not resolved.exists():
+        raise FileNotFoundError("Dosya bulunamadı")
+    return resolved
+
+
 async def save_upload(file: UploadFile) -> dict:
     root = ensure_storage()
     suffix = Path(file.filename or "").suffix.lower()

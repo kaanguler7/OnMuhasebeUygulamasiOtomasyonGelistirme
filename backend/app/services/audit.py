@@ -21,11 +21,13 @@ def record_audit_log(
     entity_name: str,
     entity_id: int,
     action_code: str,
+    company_id: int | None = None,
     user_id: int | None = None,
     before: Any = None,
     after: Any = None,
 ) -> AuditLog:
     entry = AuditLog(
+        company_id=company_id,
         user_id=user_id,
         entity_name=entity_name,
         entity_id=entity_id,

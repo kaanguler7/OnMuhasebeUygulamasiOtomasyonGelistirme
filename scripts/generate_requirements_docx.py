@@ -147,12 +147,12 @@ def generate_docx() -> Path:
     mermaid_run = mermaid.add_run(
         "```mermaid\n"
         "flowchart LR\n"
-        "    A[Kullanici] --> B[Web Arayuzu]\n"
+        "    A[Kullanıcı] --> B[Web Arayüzü]\n"
         "    B --> C[FastAPI API]\n"
-        "    C --> D[Belge Yukleme Servisi]\n"
-        "    D --> E[OCR Katmani]\n"
-        "    E --> F[LLM / Alan Cikarimi]\n"
-        "    F --> G[PostgreSQL]\n"
+        "    C --> D[Belge Yükleme Servisi]\n"
+        "    D --> E[OCR Katmanı]\n"
+        "    E --> F[LLM / Alan Çıkarımı]\n"
+        "    F --> G[MySQL]\n"
         "    G --> H[Cari ve Belge Takibi]\n"
         "    C --> I[Mail Bildirim Servisi]\n"
         "```\n"
@@ -172,4 +172,3 @@ def generate_docx() -> Path:
 if __name__ == "__main__":
     output = generate_docx()
     print(f"Word document generated at: {output}")
-

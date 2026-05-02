@@ -1,36 +1,51 @@
 import type {
+  AccountPlanSummary,
+  AccountPlanSummaryFilters,
   ActivityLog,
+  ChartAccount,
+  CompanyUserCreatePayload,
+  CompanyUserRecord,
+  CompanyUserUpdatePayload,
   Counterparty,
+  CounterpartyFilters,
   CounterpartyDetail,
   DashboardSummary,
   DocumentDetail,
+  DocumentJobStatus,
+  DocumentListFilters,
   DocumentListItem,
+  IntegrationSettings,
+  IntegrationSettingsPayload,
   MailSettings,
   MailSettingsPayload,
+  SystemSettings,
+  SystemSettingsPayload,
 } from "./types";
 import {
   mockCounterparties,
   mockCounterpartyDetail,
+  mockAccountPlanSummary,
   mockDashboard,
   mockDocumentDetail,
   mockDocuments,
 } from "./mockData";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000/api";
+const ENABLE_API_FALLBACKS =
+  import.meta.env.DEV && import.meta.env.VITE_ENABLE_API_FALLBACKS === "true";
 const ACCESS_STORAGE_KEY = "onmuhasebe_access_token";
 const REFRESH_STORAGE_KEY = "onmuhasebe_refresh_token";
 
 class AuthError extends Error {}
 
-
 function normalizeClientError(error: unknown): Error {
   if (error instanceof Error) {
     if (error.message === "Failed to fetch") {
-      return new Error("Sunucuya baglanilamadi. Backend uygulamasinin calistigini kontrol edin.");
+      return new Error("Sunucuya bağlanılamadı. Backend uygulamasının çalıştığını kontrol edin.");
     }
     return error;
   }
-  return new Error("Beklenmeyen bir istemci hatasi olustu.");
+  return new Error("Beklenmeyen bir istemci hatası oluştu.");
 }
 
 export function getToken(): string | null {
@@ -108,6 +123,18 @@ function buildHeaders(init?: RequestInit, accessToken?: string | null): HeadersI
   };
 }
 
+function buildQueryString(params: Record<string, string | undefined>): string {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    const normalized = value?.trim();
+    if (normalized) {
+      query.set(key, normalized);
+    }
+  });
+  const rendered = query.toString();
+  return rendered ? `?${rendered}` : "";
+}
+
 async function fetchWithAuth(path: string, init?: RequestInit, allowRefresh = true): Promise<Response> {
   let response: Response;
   try {
@@ -164,13 +191,13 @@ async function request<T>(path: string, init?: RequestInit, fallback?: T): Promi
       if (response.status === 401) {
         setToken(null);
         redirectToLogin();
-        throw new AuthError(message || "Oturum suresi doldu. Lutfen tekrar giris yapin.");
+        throw new AuthError(message || "Oturum süresi doldu. Lütfen tekrar giriş yapın.");
       }
       throw new Error(message);
     }
     return (await response.json()) as T;
   } catch (error) {
-    if (fallback !== undefined && !(error instanceof AuthError)) {
+    if (ENABLE_API_FALLBACKS && fallback !== undefined && !(error instanceof AuthError)) {
       return fallback;
     }
     throw normalizeClientError(error);
@@ -193,8 +220,41 @@ export function getDashboardSummary(): Promise<DashboardSummary> {
   return request("/dashboard/summary", undefined, mockDashboard);
 }
 
-export function getDocuments(): Promise<DocumentListItem[]> {
-  return request("/documents", undefined, mockDocuments);
+export function getDocuments(filters?: DocumentListFilters): Promise<DocumentListItem[]> {
+  return request(
+    `/documents${buildQueryString({
+      search: filters?.search,
+      document_status: filters?.document_status,
+      document_type: filters?.document_type,
+      account_code: filters?.account_code,
+      limit: filters?.limit ? String(filters.limit) : undefined,
+    })}`,
+    undefined,
+    mockDocuments,
+  );
+}
+
+export function getChartAccounts(search?: string): Promise<ChartAccount[]> {
+  return request(
+    `/accounting/accounts${buildQueryString({
+      search,
+      limit: "30",
+    })}`,
+    undefined,
+    [],
+  );
+}
+
+export function getAccountPlanSummary(filters?: AccountPlanSummaryFilters): Promise<AccountPlanSummary> {
+  return request(
+    `/accounting/account-plan-summary${buildQueryString({
+      start_date: filters?.start_date,
+      end_date: filters?.end_date,
+      date_basis: filters?.date_basis,
+    })}`,
+    undefined,
+    mockAccountPlanSummary,
+  );
 }
 
 export function getDocument(id: string): Promise<DocumentDetail> {
@@ -206,8 +266,17 @@ export function getActivityLogs(documentId?: string): Promise<ActivityLog[]> {
   return request(`/activity/logs${query}`, undefined, []);
 }
 
-export function getCounterparties(): Promise<Counterparty[]> {
-  return request("/counterparties", undefined, mockCounterparties);
+export function getCounterparties(filters?: CounterpartyFilters): Promise<Counterparty[]> {
+  return request(
+    `/counterparties${buildQueryString({
+      search: filters?.search,
+      counterparty_type: filters?.counterparty_type,
+      account_code: filters?.account_code,
+      limit: filters?.limit ? String(filters.limit) : undefined,
+    })}`,
+    undefined,
+    mockCounterparties,
+  );
 }
 
 export function getCounterparty(id: string): Promise<CounterpartyDetail> {
@@ -229,7 +298,7 @@ export async function uploadDocument(
     if (response.status === 401) {
       setToken(null);
       redirectToLogin();
-      throw new AuthError(message || "Oturum suresi doldu. Lutfen tekrar giris yapin.");
+      throw new AuthError(message || "Oturum süresi doldu. Lütfen tekrar giriş yapın.");
     }
     throw new Error(message);
   }
@@ -257,6 +326,60 @@ export async function scanDocument(
   });
 }
 
+export function getJobStatus(id: number): Promise<DocumentJobStatus> {
+  return request(`/jobs/${id}`);
+}
+
+export async function getDocumentFileBlob(
+  documentId: number,
+  fileId: number,
+  disposition: "inline" | "attachment" = "inline",
+): Promise<Blob> {
+  const response = await fetchWithAuth(
+    `/documents/${documentId}/files/${fileId}${buildQueryString({ disposition })}`,
+  );
+  if (!response.ok) {
+    const message = await getErrorMessage(response);
+    if (response.status === 401) {
+      setToken(null);
+      redirectToLogin();
+      throw new AuthError(message || "Oturum süresi doldu. Lütfen tekrar giriş yapın.");
+    }
+    throw new Error(message);
+  }
+  return response.blob();
+}
+
+export async function getDocumentPreviewBlob(documentId: number): Promise<Blob> {
+  const response = await fetchWithAuth(`/documents/${documentId}/preview`);
+  if (!response.ok) {
+    const message = await getErrorMessage(response);
+    if (response.status === 401) {
+      setToken(null);
+      redirectToLogin();
+      throw new AuthError(message || "Oturum süresi doldu. Lütfen tekrar giriş yapın.");
+    }
+    throw new Error(message);
+  }
+  return response.blob();
+}
+
+export async function downloadDocumentFile(
+  documentId: number,
+  fileId: number,
+  filename: string,
+): Promise<void> {
+  const blob = await getDocumentFileBlob(documentId, fileId, "attachment");
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(blobUrl);
+}
+
 export async function sendTestEmail(): Promise<void> {
   await request("/settings/test-email", { method: "POST" });
 }
@@ -276,5 +399,58 @@ export async function sendTestEmailTo(recipientEmail: string): Promise<{ message
   return request("/settings/test-email", {
     method: "POST",
     body: JSON.stringify({ recipient_email: recipientEmail }),
+  });
+}
+
+export function getSystemSettings(): Promise<SystemSettings> {
+  return request("/settings/system-config");
+}
+
+export async function updateSystemSettings(payload: SystemSettingsPayload): Promise<SystemSettings> {
+  return request("/settings/system-config", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getIntegrationSettings(): Promise<IntegrationSettings> {
+  return request("/settings/integration-config");
+}
+
+export async function updateIntegrationSettings(
+  payload: IntegrationSettingsPayload,
+): Promise<IntegrationSettings> {
+  return request("/settings/integration-config", {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getCompanyUsers(): Promise<CompanyUserRecord[]> {
+  return request("/users");
+}
+
+export async function createCompanyUser(payload: CompanyUserCreatePayload): Promise<CompanyUserRecord> {
+  return request("/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateCompanyUser(
+  userId: number,
+  payload: CompanyUserUpdatePayload,
+): Promise<CompanyUserRecord> {
+  return request(`/users/${userId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function exportDocumentToAccounting(
+  documentId: number,
+): Promise<DocumentDetail["exports"][number]> {
+  return request(`/documents/${documentId}/export`, {
+    method: "POST",
   });
 }

@@ -8,6 +8,7 @@ from app.models.all_models import (
     AuditLog,
     CompanyUser,
     Document,
+    DocumentStatus,
     ExtractionRun,
     JobStatus,
     OCRRun,
@@ -30,7 +31,7 @@ def get_job_status(
 ) -> JobStatusOut:
     document = db.get(Document, document_id)
     if not document or document.company_id != company_user.company_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Belge bulunamadi")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Belge bulunamadı")
 
     ocr_run = db.scalar(select(OCRRun).where(OCRRun.document_id == document.id).order_by(OCRRun.id.desc()))
     extraction_run = db.scalar(
@@ -41,10 +42,16 @@ def get_job_status(
     )
     latest_failure_log = db.scalar(
         select(AuditLog)
-        .where(AuditLog.entity_name == "document", AuditLog.entity_id == document.id, AuditLog.action_code == "process_failed")
+        .where(
+            AuditLog.company_id == document.company_id,
+            AuditLog.entity_name == "document",
+            AuditLog.entity_id == document.id,
+            AuditLog.action_code == "process_failed",
+        )
         .order_by(AuditLog.id.desc())
     )
     job_statuses = build_code_map(db, JobStatus)
+    document_statuses = build_code_map(db, DocumentStatus)
     review_statuses = build_code_map(db, ReviewStatus)
     last_error = None
     if latest_failure_log:
@@ -56,6 +63,7 @@ def get_job_status(
 
     return JobStatusOut(
         document_id=document.id,
+        document_status=document_statuses.get(document.document_status_id, "uploaded"),
         ocr_status=job_statuses.get(ocr_run.status_id) if ocr_run else None,
         extraction_status=job_statuses.get(extraction_run.status_id) if extraction_run else None,
         review_status=review_statuses.get(review_task.status_id) if review_task else None,

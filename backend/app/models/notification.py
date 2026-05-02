@@ -26,6 +26,9 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id: Mapped[int] = mapped_column(ID_TYPE, primary_key=True, autoincrement=True)
+    company_id: Mapped[int | None] = mapped_column(
+        ID_TYPE, ForeignKey("companies.id"), nullable=True, index=True
+    )
     user_id: Mapped[int | None] = mapped_column(ID_TYPE, ForeignKey("users.id"), nullable=True)
     entity_name: Mapped[str] = mapped_column(String(100))
     entity_id: Mapped[int] = mapped_column(ID_TYPE)
@@ -33,4 +36,3 @@ class AuditLog(Base):
     before_json: Mapped[str | None] = mapped_column(LONG_TEXT_TYPE, nullable=True)
     after_json: Mapped[str | None] = mapped_column(LONG_TEXT_TYPE, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-

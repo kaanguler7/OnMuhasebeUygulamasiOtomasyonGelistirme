@@ -1,12 +1,51 @@
 import base64
 import json
 from abc import ABC, abstractmethod
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from pathlib import Path
 
 import httpx
 
 from app.core.config import get_settings
+
+
+def _estimate_text_quality_confidence(text: str) -> Decimal:
+    normalized = text.strip()
+    if not normalized:
+        return Decimal("0.35")
+
+    upper = normalized.upper()
+    lines = [line.strip() for line in normalized.splitlines() if line.strip()]
+    score = Decimal("0.40")
+
+    if len(lines) >= 5:
+        score += Decimal("0.12")
+    elif len(lines) >= 3:
+        score += Decimal("0.06")
+
+    keywords = ("TOPLAM", "KDV", "TARIH", "VKN", "BELGE NO", "FATURA", "FIS", "ODEME")
+    keyword_hits = sum(1 for keyword in keywords if keyword in upper)
+    score += min(Decimal(keyword_hits) * Decimal("0.04"), Decimal("0.20"))
+
+    alpha_numeric = [char for char in normalized if char.isalnum()]
+    digits = sum(1 for char in alpha_numeric if char.isdigit())
+    digit_ratio = (Decimal(digits) / Decimal(len(alpha_numeric))) if alpha_numeric else Decimal("0.00")
+    if Decimal("0.15") <= digit_ratio <= Decimal("0.55"):
+        score += Decimal("0.10")
+    elif digit_ratio > Decimal("0.00"):
+        score += Decimal("0.05")
+
+    if len(normalized) >= 80:
+        score += Decimal("0.08")
+    if len(normalized) >= 180:
+        score += Decimal("0.05")
+
+    if score > Decimal("0.85"):
+        score = Decimal("0.85")
+    if score < Decimal("0.35"):
+        score = Decimal("0.35")
+
+    return score.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 class OCRProvider(ABC):
@@ -46,7 +85,9 @@ class PaddleOCRProvider(OCRProvider):
         try:
             from paddleocr import PaddleOCR  # type: ignore
         except ImportError:
-            return MockOCRProvider().extract(file_path)
+            raise RuntimeError(
+                "PaddleOCR secili ancak paket kurulu degil. 'pip install paddleocr paddlepaddle' ile kurun."
+            )
 
         ocr = PaddleOCR(use_angle_cls=True, lang="tr")
         result = ocr.ocr(file_path, cls=True)
@@ -72,7 +113,7 @@ class MistralOCRProvider(OCRProvider):
     def extract(self, file_path: str) -> dict:
         settings = get_settings()
         if not settings.mistral_api_key:
-            return MockOCRProvider().extract(file_path)
+            raise RuntimeError("Mistral OCR secili ancak Mistral API anahtari ayarlanmamis.")
 
         file_bytes = Path(file_path).read_bytes()
         headers = {"Authorization": f"Bearer {settings.mistral_api_key}"}
@@ -85,7 +126,7 @@ class MistralOCRProvider(OCRProvider):
         text = "\n".join(page.get("markdown", "") for page in payload.get("pages", []))
         return {
             "plain_text": text,
-            "avg_confidence": Decimal("0.90"),
+            "avg_confidence": _estimate_text_quality_confidence(text),
             "structured": payload,
         }
 
@@ -96,7 +137,7 @@ class OpenAIVisionOCRProvider(OCRProvider):
     def extract(self, file_path: str) -> dict:
         settings = get_settings()
         if not settings.openai_api_key:
-            return MockOCRProvider().extract(file_path)
+            raise RuntimeError("OpenAI Vision OCR secili ancak OpenAI API anahtari ayarlanmamis.")
 
         path = Path(file_path)
         suffix = path.suffix.lower()
@@ -111,7 +152,7 @@ class OpenAIVisionOCRProvider(OCRProvider):
             ".png": "image/png",
         }.get(suffix)
         if not mime_type:
-            return MockOCRProvider().extract(file_path)
+            raise RuntimeError("OpenAI Vision OCR su an yalnizca PNG/JPG/JPEG gorselleri icin kullanilabilir.")
 
         encoded = base64.b64encode(path.read_bytes()).decode("ascii")
         prompt = (
@@ -160,7 +201,7 @@ class OpenAIVisionOCRProvider(OCRProvider):
             text = "\n".join(lines).strip()
         return {
             "plain_text": text,
-            "avg_confidence": Decimal("0.96"),
+            "avg_confidence": _estimate_text_quality_confidence(text),
             "structured": raw,
         }
 
@@ -173,8 +214,6 @@ def get_ocr_provider() -> OCRProvider:
         "paddleocr": PaddleOCRProvider(),
         "mistral_ocr_2": MistralOCRProvider(),
     }
-    if settings.ocr_provider == "mock" and settings.openai_api_key and settings.llm_provider == "openai":
-        return providers["openai_vision"]
     return providers.get(settings.ocr_provider, MockOCRProvider())
 
 
