@@ -79,6 +79,24 @@ def test_admin_can_create_list_and_update_company_user(client, auth_headers) -> 
     assert updated["is_active"] is False
 
 
+def test_admin_cannot_deactivate_or_demote_self(client, auth_headers) -> None:
+    self_deactivate_response = client.patch(
+        "/api/users/1",
+        headers=auth_headers,
+        json={"is_active": False},
+    )
+    assert self_deactivate_response.status_code == 400
+    assert "pasife" in self_deactivate_response.json()["detail"]
+
+    self_demote_response = client.patch(
+        "/api/users/1",
+        headers=auth_headers,
+        json={"role_code": "operator"},
+    )
+    assert self_demote_response.status_code == 400
+    assert "admin" in self_demote_response.json()["detail"]
+
+
 def test_non_admin_user_cannot_access_admin_endpoints(client) -> None:
     operator_headers = _create_operator_and_headers(client)
 
@@ -87,6 +105,9 @@ def test_non_admin_user_cannot_access_admin_endpoints(client) -> None:
 
     settings_response = client.get("/api/settings/system-config", headers=operator_headers)
     assert settings_response.status_code == 403
+
+    activity_response = client.get("/api/activity/logs", headers=operator_headers)
+    assert activity_response.status_code == 403
 
 
 def test_system_and_integration_settings_routes_roundtrip(client, auth_headers, monkeypatch) -> None:

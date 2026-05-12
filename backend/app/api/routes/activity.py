@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_company_user
+from app.core.deps import get_current_admin_company_user
 from app.models.all_models import AuditLog, CompanyUser, User
 from app.schemas.activity import ActivityLogOut
 from app.services.audit import parse_audit_payload
@@ -19,7 +19,7 @@ def list_activity_logs(
     action_code: str | None = None,
     user_id: int | None = None,
     document_id: int | None = None,
-    company_user: CompanyUser = Depends(get_current_company_user),
+    company_user: CompanyUser = Depends(get_current_admin_company_user),
     db: Session = Depends(get_db),
 ) -> list[ActivityLogOut]:
     stmt = (

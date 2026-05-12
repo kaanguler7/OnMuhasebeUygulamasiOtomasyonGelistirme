@@ -458,6 +458,7 @@ def test_low_confidence_document_goes_to_review_and_manual_approval_is_idempoten
         headers=auth_headers,
         json={
             "action": "correct_and_approve",
+            "issue_date": "",
             "document_number": "INV-LOW-001",
             "grand_total": "120.00",
             "notes": "manuel onay",

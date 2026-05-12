@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { ActivityFeed } from "../components/ActivityFeed";
 import { ConfidenceBreakdownPanel } from "../components/ConfidenceBreakdownPanel";
 import {
@@ -9,6 +9,7 @@ import {
   exportDocumentToAccounting,
   getDocument,
   getDocumentPreviewBlob,
+  getJobStatus,
   reprocessDocument,
   reviewDocument,
 } from "../lib/api";
@@ -24,8 +25,33 @@ type ReviewForm = {
   notes: string;
 };
 
+type ReviewActionCode = "approve" | "reject" | "correct_and_approve";
+
+function cleanText(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function cleanNumber(value: number): number | undefined {
+  return Number.isFinite(value) ? value : undefined;
+}
+
+function jobStatusLabel(value: string | null): string {
+  const labels: Record<string, string> = {
+    completed: "tamamlandı",
+    failed: "hata aldı",
+    pending: "bekliyor",
+    running: "çalışıyor",
+    open: "açık",
+    resolved: "kapandı",
+  };
+  return value ? labels[value] ?? value : "-";
+}
+
 export function DocumentDetailPage() {
   const { id = "1" } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data, refetch, isLoading, error } = useQuery({
     queryKey: ["document", id],
     queryFn: () => getDocument(id),
@@ -35,8 +61,14 @@ export function DocumentDetailPage() {
   const [previewMimeType, setPreviewMimeType] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const [isReprocessing, setIsReprocessing] = useState(false);
+  const [reprocessStatus, setReprocessStatus] = useState<string | null>(null);
+  const [reprocessError, setReprocessError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [reviewAction, setReviewAction] = useState<ReviewActionCode | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewStatus, setReviewStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data) {
@@ -120,10 +152,74 @@ export function DocumentDetailPage() {
       ? "Bu belge satış veya tahsilat yönünde yorumlandı."
       : "Bu belge alış veya masraf yönünde yorumlandı.";
 
-  const submit = (action: "approve" | "reject" | "correct_and_approve") =>
+  const handleReprocess = async () => {
+    setIsReprocessing(true);
+    setReprocessStatus("Belge yeniden işleniyor. OCR ve çıkarım sonucu güncellenecek...");
+    setReprocessError(null);
+    try {
+      const result = await reprocessDocument(data.id);
+      const [jobStatus] = await Promise.all([
+        getJobStatus(data.id),
+        refetch(),
+        queryClient.invalidateQueries({ queryKey: ["documents"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: ["counterparties"] }),
+        queryClient.invalidateQueries({ queryKey: ["account-plan-summary"] }),
+        data.counterparty_id
+          ? queryClient.invalidateQueries({ queryKey: ["counterparty", String(data.counterparty_id)] })
+          : Promise.resolve(),
+      ]);
+      if (jobStatus.last_error) {
+        setReprocessError(jobStatus.last_error);
+        setReprocessStatus(null);
+        return;
+      }
+      setReprocessStatus(
+        `${result.message}. Son durum: OCR ${jobStatusLabel(jobStatus.ocr_status)}, çıkarım ${jobStatusLabel(
+          jobStatus.extraction_status,
+        )}, inceleme ${jobStatusLabel(jobStatus.review_status)}.`,
+      );
+    } catch (caught) {
+      setReprocessError(caught instanceof Error ? caught.message : "Belge yeniden işlenemedi.");
+      setReprocessStatus(null);
+    } finally {
+      setIsReprocessing(false);
+    }
+  };
+
+  const submit = (action: ReviewActionCode) =>
     handleSubmit(async (values) => {
-      await reviewDocument(data.id, { action, ...values });
-      await refetch();
+      setReviewAction(action);
+      setReviewError(null);
+      setReviewStatus(null);
+      try {
+        await reviewDocument(data.id, {
+          action,
+          business_flow: values.business_flow,
+          issue_date: cleanText(values.issue_date),
+          document_number: cleanText(values.document_number),
+          subtotal: cleanNumber(values.subtotal),
+          vat_total: cleanNumber(values.vat_total),
+          grand_total: cleanNumber(values.grand_total),
+          notes: cleanText(values.notes),
+        });
+        await Promise.all([
+          refetch(),
+          queryClient.invalidateQueries({ queryKey: ["documents"] }),
+          queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+          queryClient.invalidateQueries({ queryKey: ["counterparties"] }),
+          queryClient.invalidateQueries({ queryKey: ["account-plan-summary"] }),
+          data.counterparty_id
+            ? queryClient.invalidateQueries({ queryKey: ["counterparty", String(data.counterparty_id)] })
+            : Promise.resolve(),
+        ]);
+        setReviewStatus("İnceleme kaydedildi.");
+        navigate(data.counterparty_id ? `/counterparties/${data.counterparty_id}` : "/documents");
+      } catch (caught) {
+        setReviewError(caught instanceof Error ? caught.message : "İnceleme kaydedilemedi.");
+      } finally {
+        setReviewAction(null);
+      }
     })();
 
   return (
@@ -150,15 +246,15 @@ export function DocumentDetailPage() {
               <button
                 type="button"
                 className="ghost-button"
-                onClick={async () => {
-                  await reprocessDocument(data.id);
-                  await refetch();
-                }}
+                disabled={isReprocessing}
+                onClick={handleReprocess}
               >
-                Yeniden işle
+                {isReprocessing ? "İşleniyor..." : "Yeniden işle"}
               </button>
             </div>
           </div>
+          {reprocessStatus ? <p className="success-text">{reprocessStatus}</p> : null}
+          {reprocessError ? <p className="error-text">{reprocessError}</p> : null}
           <div className="preview-box preview-shell">
             {isPreviewLoading ? <p>Önizleme yükleniyor...</p> : null}
             {!isPreviewLoading && previewError ? <p className="error-text">{previewError}</p> : null}
@@ -191,7 +287,7 @@ export function DocumentDetailPage() {
               <h3>Çıkarılan alanlar</h3>
             </div>
           </div>
-          <form className="stack">
+          <form className="stack" onSubmit={(event) => event.preventDefault()}>
             <ConfidenceBreakdownPanel
               score={data.confidence_score}
               breakdown={data.extraction?.confidence_breakdown}
@@ -260,17 +356,34 @@ export function DocumentDetailPage() {
             ) : null}
 
             <div className="button-row">
-              <button type="button" className="primary-button" onClick={() => submit("correct_and_approve")}>
-                Düzelt ve onayla
+              <button
+                type="button"
+                className="primary-button"
+                disabled={Boolean(reviewAction)}
+                onClick={() => submit("correct_and_approve")}
+              >
+                {reviewAction === "correct_and_approve" ? "Kaydediliyor..." : "Düzelt ve onayla"}
               </button>
-              <button type="button" className="ghost-button" onClick={() => submit("approve")}>
-                Onayla
+              <button
+                type="button"
+                className="ghost-button"
+                disabled={Boolean(reviewAction)}
+                onClick={() => submit("approve")}
+              >
+                {reviewAction === "approve" ? "Onaylanıyor..." : "Onayla"}
               </button>
-              <button type="button" className="danger-button" onClick={() => submit("reject")}>
-                Reddet
+              <button
+                type="button"
+                className="danger-button"
+                disabled={Boolean(reviewAction)}
+                onClick={() => submit("reject")}
+              >
+                {reviewAction === "reject" ? "Reddediliyor..." : "Reddet"}
               </button>
             </div>
 
+            {reviewError ? <p className="error-text">{reviewError}</p> : null}
+            {reviewStatus ? <p className="success-text">{reviewStatus}</p> : null}
             {exportStatus ? <p className="success-text">{exportStatus}</p> : null}
           </form>
         </section>

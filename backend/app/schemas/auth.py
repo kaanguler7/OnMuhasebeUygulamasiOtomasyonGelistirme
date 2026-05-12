@@ -20,6 +20,8 @@ class UserOut(BaseModel):
     id: int
     full_name: str
     email: EmailStr
+    company_id: int
+    role_code: str
+    role_name: str
 
     model_config = {"from_attributes": True}
-

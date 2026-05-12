@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { createCompanyUser, getCompanyUsers, updateCompanyUser } from "../lib/api";
+import { createCompanyUser, getCompanyUsers, getCurrentUser, updateCompanyUser } from "../lib/api";
 import { rolEtiketi } from "../lib/labels";
 
 export function UsersPage() {
   const { data, error, refetch, isLoading } = useQuery({
     queryKey: ["company-users"],
     queryFn: getCompanyUsers,
+  });
+  const { data: currentUser } = useQuery({
+    queryKey: ["current-user"],
+    queryFn: getCurrentUser,
   });
   const [status, setStatus] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -39,6 +43,10 @@ export function UsersPage() {
         <div className="list-grid">
           {data?.map((item) => (
             <article key={item.user_id} className="activity-card">
+              {(() => {
+                const isCurrentUser = currentUser?.id === item.user_id;
+                return (
+                  <>
               <div className="activity-card-header">
                 <div>
                   <strong>{item.full_name}</strong>
@@ -61,6 +69,7 @@ export function UsersPage() {
                   <span>Rol değiştir</span>
                   <select
                     value={item.role_code}
+                    disabled={isCurrentUser}
                     onChange={async (event) => {
                       setFormError(null);
                       setStatus(null);
@@ -78,11 +87,13 @@ export function UsersPage() {
                     <option value="admin">Admin</option>
                     <option value="operator">Operatör</option>
                   </select>
+                  {isCurrentUser ? <small className="muted">Kendi admin rolÃ¼nÃ¼zÃ¼ bu ekrandan deÄŸiÅŸtiremezsiniz.</small> : null}
                 </label>
                 <div className="toolbar-actions">
                   <button
                     type="button"
                     className="ghost-button inline-button"
+                    disabled={isCurrentUser}
                     onClick={async () => {
                       setFormError(null);
                       setStatus(null);
@@ -95,10 +106,13 @@ export function UsersPage() {
                       }
                     }}
                   >
-                    {item.is_active ? "Pasife al" : "Aktif et"}
+                    {isCurrentUser ? "Aktif oturum" : item.is_active ? "Pasife al" : "Aktif et"}
                   </button>
                 </div>
               </div>
+                  </>
+                );
+              })()}
             </article>
           ))}
         </div>

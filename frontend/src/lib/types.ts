@@ -1,5 +1,14 @@
 export type DecimalValue = number | string;
 
+export type CurrentUser = {
+  id: number;
+  full_name: string;
+  email: string;
+  company_id: number;
+  role_code: "admin" | "operator";
+  role_name: string;
+};
+
 export type DocumentListItem = {
   id: number;
   document_type: string;

@@ -29,5 +29,7 @@ backend/uploads/
 backend/storage/
 backend/dev.db
 backend/test.db
+backend/live.db
+test.db
 backend/.coverage
 frontend/.vite/

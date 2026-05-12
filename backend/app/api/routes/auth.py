@@ -3,7 +3,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.deps import get_current_user
+from app.core.deps import get_current_company_user, get_current_user
 from app.core.security import (
     TokenDecodeError,
     TokenExpiredError,
@@ -13,6 +13,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.auth import CompanyUser, User
+from app.models.reference import Role
 from app.schemas.auth import LoginRequest, RefreshRequest, TokenPair, UserOut
 from app.services.audit import record_audit_log
 
@@ -83,5 +84,17 @@ def refresh_token(payload: RefreshRequest, db: Session = Depends(get_db)) -> Tok
 
 
 @router.get("/me", response_model=UserOut)
-def me(user: User = Depends(get_current_user)) -> UserOut:
-    return UserOut.model_validate(user)
+def me(
+    user: User = Depends(get_current_user),
+    company_user: CompanyUser = Depends(get_current_company_user),
+    db: Session = Depends(get_db),
+) -> UserOut:
+    role = db.get(Role, company_user.role_id)
+    return UserOut(
+        id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        company_id=company_user.company_id,
+        role_code=role.code if role else "operator",
+        role_name=role.name if role else "OperatÃ¶r",
+    )

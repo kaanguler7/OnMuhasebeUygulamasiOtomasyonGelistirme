@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { Layout } from "./components/Layout";
 import { ActivityPage } from "./pages/ActivityPage";
 import { AccountingDashboardPage } from "./pages/AccountingDashboardPage";
@@ -11,26 +12,71 @@ import { LoginPage } from "./pages/LoginPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { UploadPage } from "./pages/UploadPage";
 import { UsersPage } from "./pages/UsersPage";
-import { getToken } from "./lib/api";
+import { getCurrentUser, getToken } from "./lib/api";
+import type { CurrentUser } from "./lib/types";
+
+function AdminOnlyRoute({ currentUser, children }: { currentUser: CurrentUser; children: JSX.Element }) {
+  if (currentUser.role_code !== "admin") {
+    return <Navigate to="/" replace />;
+  }
+
+  return children;
+}
 
 function ProtectedRoutes() {
-  if (!getToken()) {
+  const hasToken = Boolean(getToken());
+  const { data: currentUser, isLoading, error } = useQuery({
+    queryKey: ["current-user"],
+    queryFn: getCurrentUser,
+    enabled: hasToken,
+  });
+
+  if (!hasToken) {
+    return <Navigate to="/login" replace />;
+  }
+
+  if (isLoading) {
+    return <p>Yükleniyor...</p>;
+  }
+
+  if (error || !currentUser) {
     return <Navigate to="/login" replace />;
   }
 
   return (
-    <Layout>
+    <Layout currentUser={currentUser}>
       <Routes>
         <Route path="/" element={<DashboardPage />} />
         <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/documents/upload" element={<UploadPage />} />
         <Route path="/documents/:id" element={<DocumentDetailPage />} />
-        <Route path="/activity" element={<ActivityPage />} />
+        <Route
+          path="/activity"
+          element={
+            <AdminOnlyRoute currentUser={currentUser}>
+              <ActivityPage />
+            </AdminOnlyRoute>
+          }
+        />
         <Route path="/accounting" element={<AccountingDashboardPage />} />
         <Route path="/counterparties" element={<CounterpartiesPage />} />
         <Route path="/counterparties/:id" element={<CounterpartyDetailPage />} />
-        <Route path="/users" element={<UsersPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+        <Route
+          path="/users"
+          element={
+            <AdminOnlyRoute currentUser={currentUser}>
+              <UsersPage />
+            </AdminOnlyRoute>
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            <AdminOnlyRoute currentUser={currentUser}>
+              <SettingsPage />
+            </AdminOnlyRoute>
+          }
+        />
       </Routes>
     </Layout>
   );

@@ -120,6 +120,18 @@ def update_company_user(
     if not role:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Rol bulunamadı")
 
+    if user_id == company_user.user_id:
+        if payload.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kendi kullanÄ±cÄ±nÄ±zÄ± pasife alamazsÄ±nÄ±z.",
+            )
+        if payload.role_code and payload.role_code != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Kendi admin rolÃ¼nÃ¼zÃ¼ kaldÄ±ramazsÄ±nÄ±z.",
+            )
+
     if payload.role_code:
         next_role = db.scalar(select(Role).where(Role.code == payload.role_code))
         if not next_role:

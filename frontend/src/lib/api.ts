@@ -9,6 +9,7 @@ import type {
   Counterparty,
   CounterpartyFilters,
   CounterpartyDetail,
+  CurrentUser,
   DashboardSummary,
   DocumentDetail,
   DocumentJobStatus,
@@ -169,9 +170,18 @@ async function getErrorMessage(response: Response): Promise<string> {
   const contentType = response.headers.get("content-type") ?? "";
   if (contentType.includes("application/json")) {
     const payload = (await response.json().catch(() => null)) as
-      | { detail?: string; message?: string }
+      | { detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>; message?: string }
       | null;
-    if (payload?.detail) {
+    if (Array.isArray(payload?.detail)) {
+      return payload.detail
+        .map((item) => {
+          const field = item.loc?.filter((part) => part !== "body").join(".");
+          return field ? `${field}: ${item.msg}` : item.msg;
+        })
+        .filter(Boolean)
+        .join(" | ");
+    }
+    if (typeof payload?.detail === "string") {
       return payload.detail;
     }
     if (payload?.message) {
@@ -210,6 +220,10 @@ export async function login(email: string, password: string): Promise<void> {
     body: JSON.stringify({ email, password }),
   });
   setSession(response.access_token, response.refresh_token);
+}
+
+export function getCurrentUser(): Promise<CurrentUser> {
+  return request("/auth/me");
 }
 
 export function logout(): void {

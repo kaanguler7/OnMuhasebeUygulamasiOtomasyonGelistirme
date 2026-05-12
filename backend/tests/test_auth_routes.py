@@ -11,6 +11,7 @@ def test_refresh_token_and_me_endpoint(
     me_response = client.get("/api/auth/me", headers=auth_headers)
     assert me_response.status_code == 200
     assert me_response.json()["email"] == "admin@example.com"
+    assert me_response.json()["role_code"] == "admin"
 
     refresh_response = client.post(
         "/api/auth/refresh",

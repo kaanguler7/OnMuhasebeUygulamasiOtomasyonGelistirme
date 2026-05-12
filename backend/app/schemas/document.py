@@ -164,6 +164,13 @@ class DocumentReviewRequest(BaseModel):
     grand_total: Decimal | None = None
     notes: str | None = None
 
+    @field_validator("issue_date", mode="before")
+    @classmethod
+    def normalize_empty_issue_date(cls, value):
+        if isinstance(value, str) and value.strip().lower() in {"", "null", "none", "n/a", "-"}:
+            return None
+        return value
+
 
 class JobStatusOut(BaseModel):
     document_id: int

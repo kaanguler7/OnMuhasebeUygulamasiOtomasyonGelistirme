@@ -5,16 +5,17 @@ import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { getCounterparties, getDocuments, logout } from "../lib/api";
 import { formatCurrency, formatDateTime } from "../lib/format";
 import { belgeDurumuEtiketi, belgeTuruEtiketi } from "../lib/labels";
+import type { CurrentUser } from "../lib/types";
 import { useDebouncedValue } from "../lib/useDebouncedValue";
 
 const links = [
   { to: "/", label: "Dashboard", caption: "Gelir, gider ve operasyon özeti" },
   { to: "/documents", label: "Belgeler", caption: "Tüm fiş, fatura ve irsaliyeler" },
   { to: "/documents/upload", label: "Yükleme", caption: "Belgeyi yükle ve işle" },
-  { to: "/activity", label: "Aktivite", caption: "Sistem hareketleri ve denetim izi" },
+  { to: "/activity", label: "Aktivite", caption: "Sistem hareketleri ve denetim izi", adminOnly: true },
   { to: "/counterparties", label: "Cariler", caption: "Müşteri ve tedarikçi kartları" },
-  { to: "/users", label: "Kullanıcılar", caption: "Rol ve yetki yönetimi" },
-  { to: "/settings", label: "Ayarlar", caption: "Sağlayıcı ve entegrasyon konfigürasyonu" },
+  { to: "/users", label: "Kullanıcılar", caption: "Rol ve yetki yönetimi", adminOnly: true },
+  { to: "/settings", label: "Ayarlar", caption: "Sağlayıcı ve entegrasyon konfigürasyonu", adminOnly: true },
 ];
 
 links.splice(4, 0, {
@@ -101,7 +102,11 @@ function getPageTitle(pathname: string): { eyebrow: string; title: string; summa
   };
 }
 
-export function Layout({ children }: PropsWithChildren) {
+type LayoutProps = PropsWithChildren<{
+  currentUser: CurrentUser;
+}>;
+
+export function Layout({ children, currentUser }: LayoutProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState("");
@@ -132,6 +137,7 @@ export function Layout({ children }: PropsWithChildren) {
   });
 
   const showSearchPanel = searchTerm.trim().length > 0;
+  const visibleLinks = links.filter((link) => !link.adminOnly || currentUser.role_code === "admin");
 
   return (
     <div className="workspace-shell">
@@ -141,11 +147,11 @@ export function Layout({ children }: PropsWithChildren) {
             <span className="brand-kicker">Ön Muhasebe AI</span>
             <h1>Atlas Panel</h1>
             <p className="sidebar-copy">
-              Evrak akışını, cari sinyallerini ve muhasebe operasyonunu tek yüzde topla.
+              Evrak akışını, cari sinyallerini ve muhasebe operasyonunu tek ekranda topla.
             </p>
           </div>
           <nav className="nav-list">
-            {links.map((link) => (
+            {visibleLinks.map((link) => (
               <NavLink
                 key={link.to}
                 to={link.to}
@@ -162,7 +168,7 @@ export function Layout({ children }: PropsWithChildren) {
           <div className="signal-card">
             <span className="eyebrow">Canlı durum</span>
             <strong>OpenAI ve belge akışı aktif</strong>
-            <p className="muted">Dashboard canlı API ile besleniyor. Aramalar 3 harften sonra anlık çalışır.</p>
+            <p>Kontrol paneli canlı API ile besleniyor. Aramalar 3 harften sonra anlık çalışır.</p>
           </div>
           <button
             className="ghost-button sidebar-logout"
